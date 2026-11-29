@@ -22,7 +22,13 @@ case ":$PATH:" in
   *) echo "Ajoute ceci à ~/.bashrc : export PATH=\"\$HOME/bin:\$PATH\"" ;;
 esac
 
-echo "[3/3] Vérification"
-python3 -c 'import platform, sys; print("Python", sys.version.split()[0], "sur", platform.machine())'
-"$HOME/bin/xoncode" --version
-echo "OK. Lance : xoncode setup   puis   xoncode"
+echo "[3/3] Vérification (chaque test est limité à 15 secondes)"
+if command -v timeout >/dev/null 2>&1; then LIMIT="timeout 15"; else LIMIT=""; fi
+$LIMIT python3 -c 'import platform, sys; print("Python", sys.version.split()[0], "sur", platform.machine())' \
+  || echo "  ! python3 ne répond pas"
+if $LIMIT "$HOME/bin/xoncode" --version; then
+  echo "OK. Lance : xoncode setup   puis   xoncode"
+else
+  echo "  ! xoncode ne répond pas. Envoie la sortie de : xoncode doctor"
+  echo "    (ou : $LIMIT python3 -c 'import xoncode' depuis $HERE)"
+fi

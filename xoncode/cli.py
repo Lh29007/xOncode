@@ -24,11 +24,6 @@ from .policy import MODES, Policy
 from .providers import PROVIDERS, ProviderError, build_provider, missing_key_message, resolve_settings
 from .tools import Workspace
 
-try:  # arrow keys and history on Termux; optional
-    import readline  # noqa: F401
-except ImportError:  # pragma: no cover
-    pass
-
 HELP = """Commandes :
   /model              liste les modèles du fournisseur et laisse choisir (numéro ou nom)
   /model NOM          change de modèle directement
@@ -253,7 +248,13 @@ def cmd_doctor():
     print("Machine  : %s (%s)" % (platform.machine(), platform.system()))
     print("Config   : %s" % config_module.config_path())
     print("Sessions : %s" % session_store.sessions_dir())
-    print("readline : %s" % ("oui" if "readline" in sys.modules else "non"))
+    print("Système  : %s" % platform.platform())
+    sys.stdout.flush()
+    try:
+        import readline  # noqa: F401
+        print("readline : oui")
+    except ImportError:
+        print("readline : non (l'historique des flèches sera désactivé)")
     return 0
 
 
@@ -288,7 +289,17 @@ def _pick_model(agent, provider_name, cfg):
     return choice
 
 
+def _enable_history():
+    """Arrow keys and input history. Loaded only for the interactive session,
+    so one-shot commands and --version never touch readline."""
+    try:
+        import readline  # noqa: F401
+    except ImportError:
+        pass
+
+
 def interactive(agent, session, provider_name, cfg, save_enabled):
+    _enable_history()
     print("xOncode %s | fournisseur=%s | modèle=%s" % (__version__, provider_name, agent.provider.model))
     print("dossier : %s | mode : %s%s" % (
         agent.workspace.root, agent.policy.mode, " | PLAN" if agent.policy.plan else ""))
