@@ -1,17 +1,25 @@
-"""Tools the agent can call: read/write/edit files, search, list, run commands.
+"""Tools the agent can call: read/write/edit files, search, list, run commands,
+fetch web pages.
 
 Every path is resolved against the workspace root and must stay inside it
-unless ``allow_outside`` is set. Tools that change the machine (write, edit,
-run) go through a ``confirm`` callback before they run.
+unless ``allow_outside`` is set. What runs without asking is decided by
+``policy.Policy``. Every file change is recorded so ``/undo`` can revert it.
 """
 
 import fnmatch
+import html
 import os
 import re
 import subprocess
+import urllib.error
+import urllib.parse
+import urllib.request
+
+from .policy import Policy
 
 MAX_OUTPUT = 20000        # characters returned to the model per tool result
 MAX_FILE_BYTES = 2000000  # files larger than this are skipped by grep/read
+MAX_FETCH_BYTES = 2000000
 SKIP_DIRS = {".git", "__pycache__", "node_modules", ".venv", "venv"}
 
 
@@ -29,6 +37,7 @@ class Workspace:
     def __init__(self, root, allow_outside=False):
         self.root = os.path.realpath(root)
         self.allow_outside = allow_outside
+        self.undo_stack = []  # (full_path, previous_content or None, label)
 
     def resolve(self, path):
         path = path or "."
@@ -36,6 +45,27 @@ class Workspace:
         if not self.allow_outside and not (full == self.root or full.startswith(self.root + os.sep)):
             raise ToolError("Path %r is outside the workspace %s" % (path, self.root))
         return full
+
+    def record(self, full, label):
+        """Remember the previous state of a file before changing it."""
+        previous = None
+        if os.path.isfile(full):
+            with open(full, "r", encoding="utf-8", errors="surrogateescape") as handle:
+                previous = handle.read()
+        self.undo_stack.append((full, previous, label))
+
+    def undo(self):
+        """Revert the last recorded change. Returns a description or None."""
+        if not self.undo_stack:
+            return None
+        full, previous, label = self.undo_stack.pop()
+        if previous is None:
+            if os.path.exists(full):
+                os.remove(full)
+        else:
+            with open(full, "w", encoding="utf-8", errors="surrogateescape") as handle:
+                handle.write(previous)
+        return "reverted: %s" % label
 
 
 # ---------------------------------------------------------------------------
@@ -65,6 +95,7 @@ def write_file(ws, path, content):
     if parent and not os.path.isdir(parent):
         os.makedirs(parent)
     existed = os.path.exists(full)
+    ws.record(full, "write " + path)
     with open(full, "w", encoding="utf-8") as handle:
         handle.write(content)
     return "%s %s (%d bytes)" % ("Overwrote" if existed else "Created", path, len(content.encode("utf-8")))
@@ -83,10 +114,12 @@ def edit_file(ws, path, old_string, new_string, replace_all=False):
         raise ToolError("old_string not found in %s. Read the file again and copy the text exactly." % path)
     if count > 1 and not replace_all:
         raise ToolError("old_string matches %d times in %s. Add more context to make it unique, or set replace_all." % (count, path))
+    ws.record(full, "edit " + path)
     updated = text.replace(old_string, new_string) if replace_all else text.replace(old_string, new_string, 1)
     with open(full, "w", encoding="utf-8") as handle:
         handle.write(updated)
-    return "Edited %s (%d replacement%s)" % (path, count if replace_all else 1, "s" if replace_all and count != 1 else "")
+    replaced = count if replace_all else 1
+    return "Edited %s (%d replacement%s)" % (path, replaced, "s" if replaced != 1 else "")
 
 
 def list_dir(ws, path="."):
@@ -170,8 +203,39 @@ def run_command(ws, command, timeout=60):
     return _truncate("\n".join(parts))
 
 
+def html_to_text(raw):
+    raw = re.sub(r"(?is)<(script|style|noscript|svg).*?</\1>", " ", raw)
+    raw = re.sub(r"(?i)<br\s*/?>|</(p|div|li|h[1-6]|tr)>", "\n", raw)
+    raw = re.sub(r"(?s)<[^>]+>", " ", raw)
+    text = html.unescape(raw)
+    text = re.sub(r"[ \t\r\f\v]+", " ", text)
+    text = re.sub(r"\n\s*\n+", "\n\n", text)
+    return text.strip()
+
+
+def fetch_url(ws, url, max_chars=15000):
+    parsed = urllib.parse.urlparse(url or "")
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise ToolError("Only absolute http(s) URLs are allowed")
+    request = urllib.request.Request(url, headers={"User-Agent": "xOncode/0.1", "Accept": "text/html,text/plain,*/*"})
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            ctype = response.headers.get("Content-Type", "")
+            raw = response.read(MAX_FETCH_BYTES)
+    except urllib.error.HTTPError as exc:
+        raise ToolError("HTTP %d for %s" % (exc.code, url))
+    except (urllib.error.URLError, OSError) as exc:
+        raise ToolError("Could not fetch %s: %s" % (url, exc))
+    text = raw.decode("utf-8", "replace")
+    if "html" in ctype or text.lstrip()[:15].lower().startswith(("<!doctype", "<html")):
+        text = html_to_text(text)
+    limit = min(max(int(max_chars or 15000), 500), 60000)
+    return _truncate(text, limit)
+
+
 # ---------------------------------------------------------------------------
-# Registry: JSON schemas sent to the model, plus the confirmation policy.
+# Registry: JSON schemas sent to the model, plus the risk class.
+# risk: "read" (always runs), "write" (policy decides), "exec" (policy decides)
 # ---------------------------------------------------------------------------
 
 def _schema(name, description, properties, required):
@@ -191,8 +255,7 @@ BOOLEAN = {"type": "boolean"}
 
 TOOLS = {
     "read_file": {
-        "fn": read_file,
-        "needs_confirm": False,
+        "fn": read_file, "risk": "read",
         "schema": _schema(
             "read_file",
             "Read a text file with line numbers. Use offset and limit for large files.",
@@ -201,8 +264,7 @@ TOOLS = {
         ),
     },
     "write_file": {
-        "fn": write_file,
-        "needs_confirm": True,
+        "fn": write_file, "risk": "write",
         "schema": _schema(
             "write_file",
             "Create or fully overwrite a file with the given content.",
@@ -211,8 +273,7 @@ TOOLS = {
         ),
     },
     "edit_file": {
-        "fn": edit_file,
-        "needs_confirm": True,
+        "fn": edit_file, "risk": "write",
         "schema": _schema(
             "edit_file",
             "Replace an exact string in a file. old_string must match exactly once unless replace_all is true.",
@@ -221,8 +282,7 @@ TOOLS = {
         ),
     },
     "list_dir": {
-        "fn": list_dir,
-        "needs_confirm": False,
+        "fn": list_dir, "risk": "read",
         "schema": _schema(
             "list_dir",
             "List the entries of a directory (directories end with /).",
@@ -231,8 +291,7 @@ TOOLS = {
         ),
     },
     "glob": {
-        "fn": glob_files,
-        "needs_confirm": False,
+        "fn": glob_files, "risk": "read",
         "schema": _schema(
             "glob",
             "Find files by name pattern, e.g. '*.py' or 'src/**/*.ts'.",
@@ -241,8 +300,7 @@ TOOLS = {
         ),
     },
     "grep": {
-        "fn": grep,
-        "needs_confirm": False,
+        "fn": grep, "risk": "read",
         "schema": _schema(
             "grep",
             "Search file contents with a regular expression. Returns file:line: text.",
@@ -251,13 +309,21 @@ TOOLS = {
         ),
     },
     "run_command": {
-        "fn": run_command,
-        "needs_confirm": True,
+        "fn": run_command, "risk": "exec",
         "schema": _schema(
             "run_command",
             "Run a shell command in the workspace root and return its exit code, stdout and stderr.",
             {"command": STRING, "timeout": INTEGER},
             ["command"],
+        ),
+    },
+    "fetch_url": {
+        "fn": fetch_url, "risk": "read",
+        "schema": _schema(
+            "fetch_url",
+            "Download a web page or text file (http or https) and return its readable text.",
+            {"url": STRING, "max_chars": INTEGER},
+            ["url"],
         ),
     },
 }
@@ -275,16 +341,22 @@ def describe_call(name, args):
         return "write %s (%d chars)" % (args.get("path", ""), len(args.get("content", "")))
     if name == "edit_file":
         return "edit %s" % args.get("path", "")
+    if name == "fetch_url":
+        return "fetch %s" % args.get("url", "")
     return "%s %s" % (name, args)
 
 
-def execute(ws, name, args, confirm=None, auto_approve=False):
+def execute(ws, name, args, policy=None):
     """Run one tool call. Returns (ok, text). Never raises for tool failures."""
     spec = TOOLS.get(name)
     if spec is None:
         return False, "Unknown tool %r" % name
-    if spec["needs_confirm"] and not auto_approve:
-        if confirm is None or not confirm(describe_call(name, args)):
+    policy = policy or Policy()
+    if spec["risk"] in ("write", "exec"):
+        verdict, reason = policy.decide(name, args)
+        if verdict == "deny":
+            return False, "Refused: " + reason
+        if verdict == "ask" and not policy.approve(describe_call(name, args)):
             return False, "The user refused this action. Choose another approach or ask what to do."
     try:
         return True, spec["fn"](ws, **args)
