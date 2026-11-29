@@ -40,6 +40,17 @@ export OPENROUTER_API_KEY=sk-or-...
 export HF_TOKEN=hf_...
 ```
 
+## Mise à jour
+
+```sh
+xoncode update --check    # compare la version installée et la version publiée
+xoncode update            # demande confirmation, puis réinstalle via install.sh (curl)
+xoncode update --yes      # sans confirmation
+```
+
+La mise à jour utilise le même script que l'installation. La configuration et
+les clés sont conservées.
+
 ## Utilisation
 
 ```sh

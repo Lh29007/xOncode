@@ -344,6 +344,100 @@ class ProviderHttpTests(unittest.TestCase):
             httpd.server_close()
 
 
+class UpdateTests(unittest.TestCase):
+    """`xoncode update` against a local server that plays GitHub's raw files."""
+
+    def _serve(self, files):
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                body = files.get(self.path)
+                if body is None:
+                    self.send_response(404)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                data = body.encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+        httpd = HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        return httpd
+
+    def _update(self, args, base):
+        env = dict(os.environ, XONCODE_UPDATE_URL=base)
+        return subprocess.run([sys.executable, "-m", "xoncode", "update"] + args, cwd=ROOT,
+                              capture_output=True, text=True, timeout=60, env=env, stdin=subprocess.DEVNULL)
+
+    def test_version_comparison(self):
+        from xoncode.update import is_newer
+        self.assertTrue(is_newer("0.10.0", "0.9.0"))
+        self.assertFalse(is_newer("0.1.0", "0.1.0"))
+        self.assertFalse(is_newer("0.1.0", "0.2.0"))
+
+    def test_check_reports_available_update(self):
+        httpd = self._serve({"/x/xoncode/__init__.py": '__version__ = "9.9.9"\n'})
+        try:
+            proc = self._update(["--check"], "http://127.0.0.1:%d/x" % httpd.server_address[1])
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("Version publiée   : 9.9.9", proc.stdout)
+        self.assertIn("Mise à jour disponible", proc.stdout)
+
+    def test_update_runs_install_script_through_curl(self):
+        httpd = self._serve({
+            "/x/xoncode/__init__.py": '__version__ = "9.9.9"\n',
+            "/x/install.sh": "echo INSTALL-SCRIPT-RAN\n",
+        })
+        try:
+            proc = self._update(["--yes"], "http://127.0.0.1:%d/x" % httpd.server_address[1])
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("INSTALL-SCRIPT-RAN", proc.stdout)
+
+    def test_update_is_skipped_when_already_up_to_date(self):
+        httpd = self._serve({
+            "/x/xoncode/__init__.py": '__version__ = "%s"\n' % __import__("xoncode").__version__,
+            "/x/install.sh": "echo INSTALL-SCRIPT-RAN\n",
+        })
+        try:
+            proc = self._update(["--yes"], "http://127.0.0.1:%d/x" % httpd.server_address[1])
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("Déjà à jour", proc.stdout)
+        self.assertNotIn("INSTALL-SCRIPT-RAN", proc.stdout)
+
+    def test_update_without_confirmation_does_nothing(self):
+        httpd = self._serve({
+            "/x/xoncode/__init__.py": '__version__ = "9.9.9"\n',
+            "/x/install.sh": "echo INSTALL-SCRIPT-RAN\n",
+        })
+        try:
+            proc = self._update([], "http://127.0.0.1:%d/x" % httpd.server_address[1])
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("annulée", proc.stdout)
+        self.assertNotIn("INSTALL-SCRIPT-RAN", proc.stdout)
+
+    def test_update_reports_unreachable_server(self):
+        proc = self._update(["--check"], "http://127.0.0.1:9/x")
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("Impossible de lire la version", proc.stdout)
+
+
 class EndToEndCliTests(unittest.TestCase):
     """Runs the real CLI in a subprocess against the fake model server."""
 

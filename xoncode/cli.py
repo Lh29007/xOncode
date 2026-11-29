@@ -6,6 +6,7 @@
     xoncode --continue               resume the last session of this directory
     xoncode --resume ID              resume a given session
     xoncode setup | providers | check | config | sessions | doctor
+    xoncode update [--check] [--yes]   mise à jour via install.sh
 """
 
 import argparse
@@ -23,6 +24,7 @@ from .agent import Agent
 from .policy import MODES, Policy
 from .providers import PROVIDERS, ProviderError, build_provider, missing_key_message, resolve_settings
 from .tools import Workspace
+from .update import run_update
 
 HELP = """Commandes :
   /model              liste les modèles du fournisseur et laisse choisir (numéro ou nom)
@@ -445,6 +447,13 @@ def main(argv=None):
         return cmd_providers(config_module.load())
     if argv[:1] == ["config"]:
         return cmd_config(config_module.load(), argv[1:])
+    if argv[:1] == ["update"]:
+        # Needs no API key and no config: it only checks the published version
+        # and reinstalls with install.sh.
+        return run_update(
+            argv[1:], os.environ,
+            confirm=lambda description: sys.stdin.isatty() and _confirm_interactive(description),
+        )
     if argv[:1] == ["doctor"]:
         return cmd_doctor()
     if argv[:1] == ["sessions"]:
