@@ -1,5 +1,6 @@
 #!/usr/bin/env sh
 # Launcher: runs the package from the repository it lives in, so no install
-# step is needed. Works on Termux with the system python3.
-HERE="$(cd "$(dirname "$0")/.." && pwd)"
+# step is needed. Follows symlinks, so ~/bin/xoncode -> .../bin/xoncode works.
+SELF=$(readlink -f "$0" 2>/dev/null || echo "$0")
+HERE="$(cd "$(dirname "$SELF")/.." && pwd)"
 exec python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from xoncode.cli import main; sys.exit(main(sys.argv[2:]))' "$HERE" "$@"

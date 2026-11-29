@@ -455,6 +455,24 @@ class EndToEndCliTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn("xoncode 0.1.0", proc.stdout)
 
+    def test_launcher_works_through_a_symlink(self):
+        # Regression: ~/bin/xoncode -> repo/bin/xoncode failed with "No module named xoncode".
+        linkdir = tempfile.mkdtemp(prefix="xoncode-link-")
+        try:
+            link = os.path.join(linkdir, "xoncode")
+            os.symlink(os.path.join(ROOT, "bin", "xoncode"), link)
+            proc = subprocess.run([link, "--version"], capture_output=True, text=True, timeout=30, cwd=linkdir)
+        finally:
+            shutil.rmtree(linkdir, ignore_errors=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("xoncode 0.1.0", proc.stdout)
+
+    def test_help_subcommand_does_not_call_the_model(self):
+        proc = self._run(["help"], base_url="http://127.0.0.1:9/v1")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("/model", proc.stdout)
+        self.assertNotIn("No API key", proc.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

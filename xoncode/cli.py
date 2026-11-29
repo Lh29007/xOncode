@@ -418,6 +418,11 @@ def build_parser():
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] in (["help"], ["aide"]):
+        build_parser().print_help()
+        print()
+        print(HELP)
+        return 0
     if argv[:1] == ["setup"]:
         return cmd_setup(config_module.load())
     if argv[:1] == ["providers"]:
