@@ -486,6 +486,54 @@ class EndToEndCliTests(unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertIn("xoncode 0.1.0", run.stdout)
 
+    def test_install_sh_full_reinstall_keeps_config_and_purge_removes_it(self):
+        # Simulates the curl one-liner: a local git repo stands in for GitHub.
+        base = tempfile.mkdtemp(prefix="xoncode-full-")
+        try:
+            origin = os.path.join(base, "origin")
+            shutil.copytree(ROOT, origin, ignore=shutil.ignore_patterns(".git", "__pycache__"))
+            git = ["git", "-c", "user.name=test", "-c", "user.email=t@t"]
+            subprocess.run(git + ["init", "-q"], cwd=origin, check=True)
+            subprocess.run(git + ["add", "-A"], cwd=origin, check=True)
+            subprocess.run(git + ["commit", "-q", "-m", "snapshot"], cwd=origin, check=True)
+
+            home = os.path.join(base, "home")
+            stubs = os.path.join(base, "stubs")
+            os.makedirs(home)
+            os.makedirs(stubs)
+            pkg = os.path.join(stubs, "pkg")
+            with open(pkg, "w") as handle:
+                handle.write("#!/bin/sh\nexit 0\n")
+            os.chmod(pkg, 0o755)
+            env = dict(os.environ, HOME=home, PATH=stubs + os.pathsep + os.environ.get("PATH", ""),
+                       XONCODE_REPO=origin, XONCODE_DIR=os.path.join(home, "xOncode"))
+            install = os.path.join(origin, "install.sh")
+
+            # Old install with a config file the user must keep.
+            os.makedirs(os.path.join(home, "xOncode", "old"))
+            os.makedirs(os.path.join(home, ".config", "xoncode"))
+            config_file = os.path.join(home, ".config", "xoncode", "config.json")
+            with open(config_file, "w") as handle:
+                handle.write("{}")
+            os.makedirs(os.path.join(home, "bin"))
+            with open(os.path.join(home, "bin", "xoncode"), "w") as handle:
+                handle.write("old")
+
+            run = subprocess.run(["sh", install], capture_output=True, text=True, timeout=180, env=env, cwd=base)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertFalse(os.path.exists(os.path.join(home, "xOncode", "old")))
+            self.assertTrue(os.path.exists(config_file))
+            version = subprocess.run(["sh", os.path.join(home, "bin", "xoncode"), "--version"],
+                                     capture_output=True, text=True, timeout=30, env=env, cwd="/")
+            self.assertIn("xoncode 0.1.0", version.stdout, version.stderr)
+
+            purge = subprocess.run(["sh", install, "--purge"], capture_output=True, text=True,
+                                   timeout=180, env=env, cwd=base)
+            self.assertEqual(purge.returncode, 0, purge.stdout + purge.stderr)
+            self.assertFalse(os.path.exists(config_file))
+        finally:
+            shutil.rmtree(base, ignore_errors=True)
+
     def test_launcher_works_through_a_symlink(self):
         # Regression: ~/bin/xoncode -> repo/bin/xoncode failed with "No module named xoncode".
         linkdir = tempfile.mkdtemp(prefix="xoncode-link-")

@@ -10,6 +10,20 @@ en plus.
 
 ## Installation sur Termux
 
+Une seule commande, réinstallation complète comprise (la configuration est conservée) :
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Lh29007/xOncode/main/install.sh | sh
+```
+
+Pour tout effacer, y compris les clés et les sessions :
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Lh29007/xOncode/main/install.sh | sh -s -- --purge
+```
+
+Installation à la main :
+
 ```sh
 pkg install -y git
 git clone https://github.com/Lh29007/xOncode
