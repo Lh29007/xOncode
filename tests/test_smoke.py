@@ -519,8 +519,11 @@ class EndToEndCliTests(unittest.TestCase):
             with open(os.path.join(home, "bin", "xoncode"), "w") as handle:
                 handle.write("old")
 
-            run = subprocess.run(["sh", install], capture_output=True, text=True, timeout=180, env=env, cwd=base)
+            # Run from inside the old install folder, which the script deletes.
+            run = subprocess.run(["sh", install], capture_output=True, text=True, timeout=180, env=env,
+                                 cwd=os.path.join(home, "xOncode"))
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertNotIn("getcwd", run.stderr)
             self.assertFalse(os.path.exists(os.path.join(home, "xOncode", "old")))
             self.assertTrue(os.path.exists(config_file))
             version = subprocess.run(["sh", os.path.join(home, "bin", "xoncode"), "--version"],

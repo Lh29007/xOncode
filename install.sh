@@ -10,6 +10,10 @@
 #   curl -fsSL https://raw.githubusercontent.com/Lh29007/xOncode/main/install.sh | sh -s -- --purge
 set -eu
 
+# Leave the current directory first: it may be the install folder that is about
+# to be deleted, and a deleted working directory breaks sh and git.
+cd "$HOME"
+
 REPO="${XONCODE_REPO:-https://github.com/Lh29007/xOncode}"
 DIR="${XONCODE_DIR:-$HOME/xOncode}"
 PURGE=0
