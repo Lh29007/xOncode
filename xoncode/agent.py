@@ -1,0 +1,76 @@
+"""The agent loop: send the conversation to the model, run requested tools,
+feed the results back, repeat until the model answers without tool calls."""
+
+import json
+
+from . import tools as tool_registry
+
+SYSTEM_PROMPT = """You are xOncode, a terminal coding agent running on the user's machine.
+Work inside the workspace directory shown below. Use the tools to inspect code,
+edit files and run commands. Prefer small, exact edits (edit_file) over rewriting
+whole files. Read a file before changing it. After changing code, run the relevant
+tests or commands to verify. Be concise in your replies and say what you changed.
+
+Workspace: {root}
+"""
+
+
+class Agent:
+    def __init__(self, provider, workspace, confirm=None, auto_approve=False,
+                 max_steps=25, on_event=None):
+        self.provider = provider
+        self.workspace = workspace
+        self.confirm = confirm
+        self.auto_approve = auto_approve
+        self.max_steps = max_steps
+        self.on_event = on_event or (lambda kind, text: None)
+        self.messages = [{"role": "system", "content": SYSTEM_PROMPT.format(root=workspace.root)}]
+
+    def reset(self):
+        self.messages = self.messages[:1]
+
+    def _run_tool_call(self, call):
+        call_id = call.get("id") or "call_0"
+        function = call.get("function", {})
+        name = function.get("name", "")
+        raw_args = function.get("arguments") or "{}"
+        try:
+            args = json.loads(raw_args) if isinstance(raw_args, str) else dict(raw_args)
+            if not isinstance(args, dict):
+                raise ValueError("arguments must be a JSON object")
+        except ValueError as exc:
+            ok, text = False, "Error: could not parse arguments as JSON: %s" % exc
+        else:
+            self.on_event("tool", tool_registry.describe_call(name, args))
+            ok, text = tool_registry.execute(
+                self.workspace, name, args,
+                confirm=self.confirm, auto_approve=self.auto_approve,
+            )
+        self.on_event("result" if ok else "error", text[:400])
+        return {"role": "tool", "tool_call_id": call_id, "name": name, "content": text}
+
+    def ask(self, user_text):
+        """Handle one user request. Returns the assistant's final text."""
+        self.messages.append({"role": "user", "content": user_text})
+        schemas = tool_registry.tool_schemas()
+        for _ in range(self.max_steps):
+            reply = self.provider.chat(self.messages, tools=schemas)
+            tool_calls = reply.get("tool_calls") or []
+            message = {"role": "assistant", "content": reply.get("content") or ""}
+            if tool_calls:
+                message["tool_calls"] = tool_calls
+            self.messages.append(message)
+
+            if not tool_calls:
+                text = reply.get("content") or ""
+                self.on_event("assistant", text)
+                return text
+
+            if reply.get("content"):
+                self.on_event("assistant", reply["content"])
+            for call in tool_calls:
+                self.messages.append(self._run_tool_call(call))
+
+        note = "Stopped after %d steps without a final answer. Ask me to continue." % self.max_steps
+        self.on_event("assistant", note)
+        return note
