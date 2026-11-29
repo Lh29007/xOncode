@@ -438,6 +438,26 @@ class EndToEndCliTests(unittest.TestCase):
         chat = [r for r in server.requests if r["method"] == "POST"][0]
         self.assertEqual(chat["body"]["model"], "mon/modele-perso")
 
+    def test_model_choice_is_remembered_for_next_launch(self):
+        with FakeModelServer([{"role": "assistant", "content": "ok", "tool_calls": []}]) as server:
+            self._run(["--root", self.workdir], stdin_text="/model memorise/ce-modele\n/exit\n", base_url=server.url)
+        with open(os.path.join(self.confdir, "config.json")) as handle:
+            saved = json.load(handle)
+        self.assertEqual(saved["providers"]["openrouter"]["model"], "memorise/ce-modele")
+        self.assertEqual(saved["providers"]["openrouter"]["api_key"], "sk-e2e")  # other settings kept
+
+        # Point the saved config at a new server, keeping the remembered model.
+        with FakeModelServer([{"role": "assistant", "content": "ok", "tool_calls": []}]) as server:
+            saved["providers"]["openrouter"]["base_url"] = server.url
+            with open(os.path.join(self.confdir, "config.json"), "w") as handle:
+                json.dump(saved, handle)
+            proc = subprocess.run(
+                [sys.executable, "-m", "xoncode", "--root", self.workdir, "--output", "json", "--no-save", "bonjour"],
+                cwd=ROOT, capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL,
+                env=dict(os.environ, XONCODE_CONFIG=os.path.join(self.confdir, "config.json"), XONCODE_STATE=self.statedir))
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(server.requests[0]["body"]["model"], "memorise/ce-modele")
+
     def test_missing_key_fails_cleanly(self):
         path = os.path.join(self.confdir, "config.json")
         with open(path, "w") as handle:
@@ -445,7 +465,7 @@ class EndToEndCliTests(unittest.TestCase):
         env = dict(os.environ, XONCODE_CONFIG=path, XONCODE_STATE=self.statedir)
         env.pop("OPENROUTER_API_KEY", None)
         proc = subprocess.run([sys.executable, "-m", "xoncode", "--root", self.workdir, "test"],
-                              cwd=ROOT, env=env, capture_output=True, text=True, timeout=30)
+                              cwd=ROOT, env=env, capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
         self.assertEqual(proc.returncode, 2)
         self.assertIn("No API key", proc.stdout)
 

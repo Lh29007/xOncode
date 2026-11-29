@@ -26,8 +26,8 @@ from .tools import Workspace
 
 HELP = """Commandes :
   /model              liste les modèles du fournisseur et laisse choisir (numéro ou nom)
-  /model NOM          change de modèle directement
-  /provider NOM       change de fournisseur (openrouter, huggingface, ollama, custom)
+  /model NOM          change de modèle ; le choix est mémorisé pour les prochains lancements
+  /provider NOM       change de fournisseur ; il devient le fournisseur par défaut (openrouter, huggingface, ollama, custom)
   /mode ask|edits|yolo   niveau de confirmation
   /plan               active ou désactive le mode plan (lecture seule)
   /allow COMMANDE     autorise une commande sans demander (ajoutée à la config)
@@ -327,7 +327,10 @@ def interactive(agent, session, provider_name, cfg, save_enabled):
             chosen = rest or _pick_model(agent, provider_name, cfg)
             if chosen:
                 agent.provider.model = chosen
-                print("Modèle : " + chosen)
+                # Remembered for the next launch of this provider.
+                config_module.set_provider_value(cfg, provider_name, "model", chosen)
+                config_module.save(cfg)
+                print("Modèle : %s (mémorisé pour %s)" % (chosen, provider_name))
         elif command == "/provider":
             if not rest:
                 print("Usage : /provider NOM")
@@ -342,7 +345,9 @@ def interactive(agent, session, provider_name, cfg, save_enabled):
                 continue
             agent.provider = new_provider
             provider_name = rest
-            print("Fournisseur : %s | modèle : %s" % (rest, new_provider.model))
+            cfg["default_provider"] = rest
+            config_module.save(cfg)
+            print("Fournisseur : %s | modèle : %s (fournisseur par défaut mémorisé)" % (rest, new_provider.model))
         elif command == "/mode":
             if rest not in MODES:
                 print("Usage : /mode ask|edits|yolo")
