@@ -455,6 +455,37 @@ class EndToEndCliTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn("xoncode 0.1.0", proc.stdout)
 
+    def test_python_launcher_runs_directly(self):
+        proc = subprocess.run([sys.executable, os.path.join(ROOT, "bin", "xoncode.py"), "--version"],
+                              capture_output=True, text=True, timeout=30, cwd="/")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("xoncode 0.1.0", proc.stdout)
+
+    def test_installer_wrapper_works_from_any_directory(self):
+        # Runs scripts/install-termux.sh with a stub `pkg` and a temporary HOME,
+        # then runs the ~/bin/xoncode it generated from another directory.
+        home = tempfile.mkdtemp(prefix="xoncode-home-")
+        stubs = tempfile.mkdtemp(prefix="xoncode-stubs-")
+        try:
+            pkg = os.path.join(stubs, "pkg")
+            with open(pkg, "w") as handle:
+                handle.write("#!/bin/sh\nexit 0\n")
+            os.chmod(pkg, 0o755)
+            env = dict(os.environ, HOME=home, PATH=stubs + os.pathsep + os.environ.get("PATH", ""))
+            install = subprocess.run(["sh", os.path.join(ROOT, "scripts", "install-termux.sh")],
+                                     capture_output=True, text=True, timeout=120, env=env, cwd=ROOT)
+            wrapper = os.path.join(home, "bin", "xoncode")
+            self.assertTrue(os.path.exists(wrapper), install.stdout + install.stderr)
+            with open(wrapper) as handle:
+                self.assertIn(os.path.join(ROOT, "bin", "xoncode.py"), handle.read())
+            run = subprocess.run(["sh", wrapper, "--version"], capture_output=True, text=True,
+                                 timeout=30, env=env, cwd="/")
+        finally:
+            shutil.rmtree(home, ignore_errors=True)
+            shutil.rmtree(stubs, ignore_errors=True)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn("xoncode 0.1.0", run.stdout)
+
     def test_launcher_works_through_a_symlink(self):
         # Regression: ~/bin/xoncode -> repo/bin/xoncode failed with "No module named xoncode".
         linkdir = tempfile.mkdtemp(prefix="xoncode-link-")
