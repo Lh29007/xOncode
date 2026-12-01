@@ -1,160 +1,160 @@
 # xOncode
 
-Agent de code en terminal, conçu pour Termux (Android, armv7 ou arm64).
-Il lit et modifie des fichiers, cherche dans le code, exécute des commandes,
-récupère des pages web et utilise des modèles **OpenRouter**, **Hugging Face**,
-**Ollama** (en local) ou tout serveur compatible OpenAI.
+A coding agent for the terminal, built for Termux (Android, armv7 or arm64).
+It reads and edits files, searches code, runs commands, fetches web pages, and
+works with models from **OpenRouter**, **Hugging Face**, **Ollama** (local), or
+any OpenAI-compatible server.
 
-Uniquement la bibliothèque standard Python : rien à compiler, rien à installer
-en plus.
+The core uses only the Python standard library. The optional package `rich`
+adds styled markdown in the terminal.
 
-## Installation sur Termux
+## Install on Termux
 
-Une seule commande, réinstallation complète comprise (la configuration est conservée) :
+One command. It also reinstalls over an existing copy and keeps your configuration:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Lh29007/xOncode/main/install.sh | sh
 ```
 
-Pour tout effacer, y compris les clés et les sessions :
+To remove everything, including keys and sessions:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Lh29007/xOncode/main/install.sh | sh -s -- --purge
 ```
 
-Installation à la main :
+Manual install:
 
 ```sh
 pkg install -y git
 git clone https://github.com/Lh29007/xOncode
 cd xOncode
 sh scripts/install-termux.sh
-xoncode setup          # fournisseur par défaut et clé (saisie masquée)
-xoncode check          # vérifie la clé et le modèle avec un appel minimal
+xoncode setup          # default provider and key (hidden input)
+xoncode check          # checks the key and model with a minimal request
 ```
 
-Ou par variables d'environnement, sans rien écrire sur disque :
+Or set keys as environment variables, without writing them to disk:
 
 ```sh
 export OPENROUTER_API_KEY=sk-or-...
 export HF_TOKEN=hf_...
 ```
 
-## Mise à jour
+## Update
 
 ```sh
-xoncode update --check    # compare la version installée et la version publiée
-xoncode update            # demande confirmation, puis réinstalle via install.sh (curl)
-xoncode update --yes      # sans confirmation
+xoncode update --check    # compare the installed and published versions
+xoncode update            # ask for confirmation, then reinstall through install.sh (curl)
+xoncode update --yes      # no confirmation
+xoncode update --force --yes   # reinstall even when the version is the same
 ```
 
-La mise à jour utilise le même script que l'installation. La configuration et
-les clés sont conservées.
+The update uses the same script as the installation. Your configuration and
+keys are kept.
 
-## Affichage markdown
+## Markdown display
 
-Les réponses du modèle sont affichées avec le style markdown (gras, titres,
-listes, tableaux, code colorisé) grâce au paquet `rich`. L'installateur l'ajoute
-via pip (`requirements.txt`). Si pip échoue, xOncode fonctionne quand même et
-affiche du texte brut. Pour réessayer :
+Model answers are shown with markdown styling (bold, headings, lists, tables,
+highlighted code) using the `rich` package. The installer adds it with pip, from
+`requirements.txt`. If pip fails, xOncode still works and prints plain text.
+To retry:
 
 ```sh
 python3 -m pip install -r requirements.txt
-xoncode doctor        # indique "rich (stylé)" quand c'est actif
+xoncode doctor        # shows "rich (stylé)" when styling is active
 ```
 
-Quand la sortie n'est pas un terminal (tube, fichier, `--output json`), le
-texte est toujours brut.
+When the output is not a terminal (a pipe, a file, `--output json`), the text is
+always plain.
 
-## Utilisation
+Set `XONCODE_NO_RICH=1` to force plain text.
+
+## Usage
 
 ```sh
-cd ~/mon-projet
-xoncode                                   # session interactive
-xoncode "ajoute un test pour parse_date"  # une requête, puis sortie
-xoncode "explique @src/main.py"           # @fichier ajoute le contenu
-cat build.log | xoncode "pourquoi ça échoue ?"
-xoncode --output json "liste les TODO"    # sortie JSON pour scripts
-xoncode --continue "et les tests ?"       # reprend la dernière session de ce dossier
-xoncode --resume 20261129-150826          # reprend une session précise
-xoncode --plan "propose un refactoring"   # lecture seule
-xoncode -p ollama -m qwen2.5-coder:7b     # modèle local
+cd ~/my-project
+xoncode                                        # interactive session
+xoncode "add a test for parse_date"            # one request, then exit
+xoncode "explain @src/main.py"                 # @file adds the file's content
+cat build.log | xoncode "why does this fail?"
+xoncode --output json "list the TODOs"         # JSON output for scripts
+xoncode --continue "and the tests?"            # resume the last session in this folder
+xoncode --resume 20261129-150826               # resume a specific session
+xoncode --plan "propose a refactoring"         # read-only
+xoncode -p ollama -m qwen2.5-coder:7b          # local model
 ```
 
-### Commandes de session
+### Session commands
 
-| Commande | Effet |
+| Command | Effect |
 |---|---|
-| `/model` | liste les modèles du fournisseur, choisis par numéro ou par nom |
-| `/model NOM` | change de modèle directement |
-| `/provider NOM` | change de fournisseur sans relancer |
-| `/mode ask\|edits\|yolo` | niveau de confirmation |
-| `/plan` | active ou désactive le mode plan (lecture seule) |
-| `/allow COMMANDE` | autorise une commande sans demander, mémorisé dans la config |
-| `/undo` | annule la dernière modification de fichier |
-| `/sessions`, `/resume ID` | liste et reprend les sessions sauvegardées |
-| `/clear` | oublie la conversation courante |
-| `/init` | crée `XONCODE.md` avec des instructions de base |
-| `/context` | taille approximative du contexte |
-| `/help`, `/exit` | aide, sortie |
+| `/model` | list the provider's models; pick one by number or name |
+| `/model NAME` | switch model directly |
+| `/provider NAME` | switch provider without restarting |
+| `/mode ask\|edits\|yolo` | confirmation level |
+| `/plan` | turn plan mode on or off (read-only) |
+| `/allow COMMAND` | allow a command without asking; saved in the config |
+| `/undo` | revert the last file change |
+| `/sessions`, `/resume ID` | list and resume saved sessions |
+| `/clear` | forget the current conversation |
+| `/init` | create `XONCODE.md` with starter instructions |
+| `/context` | approximate context size |
+| `/help`, `/exit` | help, quit |
 
-## Outils de l'agent
+## Agent tools
 
-| Outil | Rôle | Confirmation (mode ask) |
+| Tool | Purpose | Asks first (ask mode) |
 |---|---|---|
-| `read_file` | lire un fichier avec numéros de lignes | non |
-| `list_dir`, `glob` | lister et chercher des fichiers | non |
-| `grep` | chercher une expression régulière dans le contenu | non |
-| `fetch_url` | lire une page web (http/https) en texte | non |
-| `write_file` | créer ou écraser un fichier | oui |
-| `edit_file` | remplacer un texte exact (unique, ou `replace_all`) | oui |
-| `run_command` | lancer une commande shell dans le dossier de travail | oui |
+| `read_file` | read a file with line numbers | no |
+| `list_dir`, `glob` | list and find files | no |
+| `grep` | search file contents with a regular expression | no |
+| `fetch_url` | read a web page (http/https) as text | no |
+| `write_file` | create or overwrite a file | yes |
+| `edit_file` | replace exact text (must be unique, or `replace_all`) | yes |
+| `run_command` | run a shell command in the working folder | yes |
 
-Tous les chemins restent dans le dossier de travail (`--root`, défaut : dossier
-courant), sauf avec `--allow-outside`. Chaque modification de fichier est
-mémorisée pour `/undo`.
+All paths stay inside the working folder (`--root`, default: current folder),
+unless you use `--allow-outside`. Every file change is recorded for `/undo`.
 
-## Modes de confirmation
+## Confirmation modes
 
-- `ask` (défaut) : écritures et commandes demandent `o/N`.
-- `edits` : les écritures passent seules, les commandes demandent.
-- `yolo` (ou `--yes`) : tout passe sans demander.
-- `--plan` : aucune écriture ni commande, quel que soit le mode.
+- `ask` (default): writes and commands ask `y/N`.
+- `edits`: writes go through, commands ask.
+- `yolo` (or `--yes`): everything runs without asking.
+- `--plan`: no writes and no commands, whatever the mode.
 
-Les commandes listées dans `allow_commands` passent sans demander (par défaut :
-`git status`, `git diff`, `git log`, `ls`, `pwd`, `python3 -m unittest`).
+Commands listed in `allow_commands` run without asking. By default:
+`git status`, `git diff`, `git log`, `ls`, `pwd`, `python3 -m unittest`.
 
-## Fournisseurs
+## Providers
 
-| Nom | Point d'accès | Clé |
+| Name | Endpoint | Key |
 |---|---|---|
 | `openrouter` | `https://openrouter.ai/api/v1` | `OPENROUTER_API_KEY` |
 | `huggingface` | `https://router.huggingface.co/v1` | `HF_TOKEN` |
-| `ollama` | `http://localhost:11434/v1` | aucune |
-| `custom` | à définir : `xoncode config set custom.base_url URL` | `XONCODE_API_KEY` (facultative) |
+| `ollama` | `http://localhost:11434/v1` | none |
+| `custom` | set with `xoncode config set custom.base_url URL` | `XONCODE_API_KEY` (optional) |
 
-Les modèles qui gèrent bien les appels d'outils sont nécessaires pour modifier
-des fichiers. Si l'agent ne fait que répondre sans rien changer, essaie un autre
-modèle avec `/model`.
+Editing files requires a model that handles tool calls well. If the agent only
+answers and never changes anything, try another model with `/model`.
 
 ## Configuration
 
-Fichier : `~/.config/xoncode/config.json` (ou `$XONCODE_CONFIG`), créé en mode
-600.
+File: `~/.config/xoncode/config.json` (or `$XONCODE_CONFIG`), created with mode 600.
 
 ```sh
 xoncode config show
 xoncode config set mode edits
 xoncode config set openrouter.model openai/gpt-oss-120b
-xoncode config set context_chars 80000    # budget avant de raccourcir les anciens résultats
+xoncode config set context_chars 80000    # budget before old results are shortened
 ```
 
-Sessions : `~/.local/state/xoncode/sessions` (ou `$XONCODE_STATE`).
+Sessions are stored in `~/.local/state/xoncode/sessions` (or `$XONCODE_STATE`).
 
-## Projet : instructions
+## Project instructions
 
-Un fichier `XONCODE.md` (ou `AGENTS.md`) à la racine du dossier est lu à chaque
-lancement et ajouté aux consignes de l'agent. Utilise `/init` pour le créer.
+A file named `XONCODE.md` (or `AGENTS.md`) at the root of a project is read on
+every launch and added to the agent's instructions. Run `/init` to create one.
 
 ## Tests
 
@@ -162,15 +162,11 @@ lancement et ajouté aux consignes de l'agent. Utilise `/init` pour le créer.
 python3 -m unittest discover -s tests -v
 ```
 
-La suite n'a pas besoin d'internet : elle lance un faux serveur de modèle,
-exécute le vrai CLI et vérifie les fichiers, les commandes, les sessions et le
-sélecteur de modèle.
+The suite does not need the internet. It starts a fake model server, runs the
+real CLI, and checks files, commands, sessions, and the model picker.
 
-## Limites connues
+## Known limitations
 
-- Testé sur Linux x86-64 avec Python 3.13. Le code reste compatible Python 3.8+
-  et n'utilise que la bibliothèque standard, mais le test réel sur téléphone
-  (armv7, Termux) reste à faire.
-- Pas encore de streaming : la réponse arrive d'un bloc.
-- Pas de serveur MCP ni de commandes personnalisées.
-- La qualité dépend du modèle choisi.
+- No streaming yet: the answer appears all at once.
+- No MCP server and no custom commands yet.
+- Answer quality depends on the model you choose.
