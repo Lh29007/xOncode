@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "xoncode"
+version = "0.1.0"
+description = "A terminal coding agent for OpenRouter, Hugging Face and Ollama."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Lh29007" }]
+requires-python = ">=3.10"
+dependencies = []
+keywords = ["ai", "agent", "terminal", "termux", "openrouter", "huggingface", "ollama"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Environment :: Console",
+    "Operating System :: POSIX",
+]
+
+[project.optional-dependencies]
+markdown = ["rich>=13"]
+
+[project.scripts]
+xoncode = "xoncode.cli:main"
+
+[project.urls]
+Repository = "https://github.com/Lh29007/xOncode"
+Issues = "https://github.com/Lh29007/xOncode/issues"
+
+[tool.setuptools]
+packages = ["xoncode"]
