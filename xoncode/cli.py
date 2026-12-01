@@ -25,7 +25,7 @@ from .policy import MODES, Policy
 from .providers import PROVIDERS, ProviderError, build_provider, missing_key_message, resolve_settings
 from .tools import Workspace
 from .update import run_update
-from .textout import to_plain
+from .mdrender import available as markdown_available, render as render_markdown
 
 HELP = """Commandes :
   /model              liste les modèles du fournisseur et laisse choisir (numéro ou nom)
@@ -78,7 +78,7 @@ class Printer:
         elif kind == "info":
             print("  · " + text)
         elif kind == "assistant" and text:
-            print(to_plain(text))
+            print(render_markdown(text, color=self.tty))
 
 
 def _instructions(root):
@@ -252,6 +252,7 @@ def cmd_doctor():
     print("Config   : %s" % config_module.config_path())
     print("Sessions : %s" % session_store.sessions_dir())
     print("Système  : %s" % platform.platform())
+    print("Markdown : %s" % ("rich (stylé)" if markdown_available() else "texte brut (installe rich : pip install -r requirements.txt)"))
     sys.stdout.flush()
     try:
         import readline  # noqa: F401

@@ -1,0 +1,3 @@
+# Optional. Styled markdown in the terminal. Pure Python, no compilation.
+# Without it, xOncode prints plain text.
+rich>=13

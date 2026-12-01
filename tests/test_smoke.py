@@ -438,6 +438,74 @@ class UpdateTests(unittest.TestCase):
         self.assertIn("Impossible de lire la version", proc.stdout)
 
 
+def _rich_installed():
+    try:
+        import rich  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+class MarkdownRenderTests(unittest.TestCase):
+    def setUp(self):
+        from xoncode import mdrender
+        self.mdrender = mdrender
+        self._saved_state = mdrender._rich_state
+        self._saved_env = os.environ.pop("XONCODE_NO_RICH", None)
+        mdrender._rich_state = None
+
+    def tearDown(self):
+        self.mdrender._rich_state = self._saved_state
+        os.environ.pop("XONCODE_NO_RICH", None)
+        if self._saved_env is not None:
+            os.environ["XONCODE_NO_RICH"] = self._saved_env
+
+    def test_not_a_terminal_gives_plain_text(self):
+        out = self.mdrender.render("**gras** et `code`", color=False)
+        self.assertEqual(out, "gras et code")
+
+    def test_forced_plain_mode_when_rich_is_disabled(self):
+        os.environ["XONCODE_NO_RICH"] = "1"
+        self.mdrender._rich_state = None
+        self.assertFalse(self.mdrender.available())
+        self.assertEqual(self.mdrender.render("**gras**", color=True), "gras")
+
+    @unittest.skipUnless(_rich_installed(), "rich is not installed")
+    def test_terminal_output_is_styled(self):
+        out = self.mdrender.render("# Titre\n\nUn **gras** et `code`.\n\n| a | b |\n|---|---|\n| 1 | 2 |", color=True)
+        self.assertIn("\x1b[", out)           # ANSI styling present
+        self.assertNotIn("**", out)            # markers consumed
+        self.assertIn("Titre", out)
+        self.assertIn("gras", out)
+        self.assertIn("1", out)
+        self.assertNotIn("|---", out)
+
+
+class InstallerPipTests(unittest.TestCase):
+    def test_pip_failure_does_not_break_the_install(self):
+        base = tempfile.mkdtemp(prefix="xoncode-pip-")
+        try:
+            stubs = os.path.join(base, "stubs")
+            home = os.path.join(base, "home")
+            os.makedirs(stubs)
+            os.makedirs(home)
+            pkg = os.path.join(stubs, "pkg")
+            with open(pkg, "w") as handle:
+                handle.write("#!/bin/sh\nexit 0\n")
+            os.chmod(pkg, 0o755)
+            # A package index that cannot be reached: pip must fail, the install must not.
+            env = dict(os.environ, HOME=home, PATH=stubs + os.pathsep + os.environ.get("PATH", ""),
+                       PIP_INDEX_URL="http://127.0.0.1:9/simple", PIP_RETRIES="0", PIP_TIMEOUT="2")
+            env.pop("XONCODE_SKIP_PIP", None)
+            run = subprocess.run(["sh", os.path.join(ROOT, "scripts", "install-termux.sh")],
+                                 capture_output=True, text=True, timeout=300, env=env, cwd=ROOT)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("pip a échoué", run.stdout)
+            self.assertTrue(os.path.exists(os.path.join(home, "bin", "xoncode")))
+        finally:
+            shutil.rmtree(base, ignore_errors=True)
+
+
 class PlainTextTests(unittest.TestCase):
     def test_markdown_is_removed(self):
         from xoncode.textout import to_plain
@@ -594,10 +662,9 @@ class EndToEndCliTests(unittest.TestCase):
         self.assertNotIn("`", answer)
         self.assertNotIn("|---", answer)
 
-    def test_system_prompt_asks_for_plain_text(self):
+    def test_system_prompt_allows_markdown(self):
         from xoncode.agent import SYSTEM_PROMPT
-        self.assertIn("plain text", SYSTEM_PROMPT)
-        self.assertIn("no markdown", SYSTEM_PROMPT)
+        self.assertIn("markdown", SYSTEM_PROMPT)
 
     def test_missing_key_fails_cleanly(self):
         path = os.path.join(self.confdir, "config.json")
@@ -632,7 +699,7 @@ class EndToEndCliTests(unittest.TestCase):
             with open(pkg, "w") as handle:
                 handle.write("#!/bin/sh\nexit 0\n")
             os.chmod(pkg, 0o755)
-            env = dict(os.environ, HOME=home, PATH=stubs + os.pathsep + os.environ.get("PATH", ""))
+            env = dict(os.environ, HOME=home, PATH=stubs + os.pathsep + os.environ.get("PATH", ""), XONCODE_SKIP_PIP="1")
             install = subprocess.run(["sh", os.path.join(ROOT, "scripts", "install-termux.sh")],
                                      capture_output=True, text=True, timeout=120, env=env, cwd=ROOT)
             wrapper = os.path.join(home, "bin", "xoncode")
@@ -667,7 +734,7 @@ class EndToEndCliTests(unittest.TestCase):
                 handle.write("#!/bin/sh\nexit 0\n")
             os.chmod(pkg, 0o755)
             env = dict(os.environ, HOME=home, PATH=stubs + os.pathsep + os.environ.get("PATH", ""),
-                       XONCODE_REPO=origin, XONCODE_DIR=os.path.join(home, "xOncode"))
+                       XONCODE_REPO=origin, XONCODE_DIR=os.path.join(home, "xOncode"), XONCODE_SKIP_PIP="1")
             install = os.path.join(origin, "install.sh")
 
             # Old install with a config file the user must keep.

@@ -51,6 +51,21 @@ xoncode update --yes      # sans confirmation
 La mise à jour utilise le même script que l'installation. La configuration et
 les clés sont conservées.
 
+## Affichage markdown
+
+Les réponses du modèle sont affichées avec le style markdown (gras, titres,
+listes, tableaux, code colorisé) grâce au paquet `rich`. L'installateur l'ajoute
+via pip (`requirements.txt`). Si pip échoue, xOncode fonctionne quand même et
+affiche du texte brut. Pour réessayer :
+
+```sh
+python3 -m pip install -r requirements.txt
+xoncode doctor        # indique "rich (stylé)" quand c'est actif
+```
+
+Quand la sortie n'est pas un terminal (tube, fichier, `--output json`), le
+texte est toujours brut.
+
 ## Utilisation
 
 ```sh
