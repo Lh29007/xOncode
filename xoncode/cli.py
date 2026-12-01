@@ -25,6 +25,7 @@ from .policy import MODES, Policy
 from .providers import PROVIDERS, ProviderError, build_provider, missing_key_message, resolve_settings
 from .tools import Workspace
 from .update import run_update
+from .textout import to_plain
 
 HELP = """Commandes :
   /model              liste les modèles du fournisseur et laisse choisir (numéro ou nom)
@@ -77,7 +78,7 @@ class Printer:
         elif kind == "info":
             print("  · " + text)
         elif kind == "assistant" and text:
-            print(text)
+            print(to_plain(text))
 
 
 def _instructions(root):

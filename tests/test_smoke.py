@@ -438,6 +438,36 @@ class UpdateTests(unittest.TestCase):
         self.assertIn("Impossible de lire la version", proc.stdout)
 
 
+class PlainTextTests(unittest.TestCase):
+    def test_markdown_is_removed(self):
+        from xoncode.textout import to_plain
+        text = "# Titre\n\nUn **gras**, du `code` et [lien](https://ex.com).\n\n- point"
+        out = to_plain(text)
+        self.assertEqual(out.splitlines()[0], "TITRE")
+        self.assertIn("Un gras, du code et lien (https://ex.com).", out)
+        self.assertNotIn("**", out)
+        self.assertNotIn("`", out)
+        self.assertIn("- point", out)
+
+    def test_tables_become_plain_lines(self):
+        from xoncode.textout import to_plain
+        out = to_plain("| Outil | Rôle |\n|---|---|\n| read_file | lire |")
+        self.assertNotIn("|", out)
+        self.assertNotIn("---", out)
+        self.assertIn("read_file - lire", out)
+
+    def test_code_blocks_keep_their_content(self):
+        from xoncode.textout import to_plain
+        out = to_plain("Voici :\n```python\nprint('**x**')\n```\nFin")
+        self.assertIn("print('**x**')", out)
+        self.assertNotIn("```", out)
+
+    def test_rules_and_plain_text_are_kept(self):
+        from xoncode.textout import to_plain
+        self.assertEqual(to_plain("---"), "-" * 40)
+        self.assertEqual(to_plain("2 * 3 = 6, a_b_c"), "2 * 3 = 6, a_b_c")
+
+
 class EndToEndCliTests(unittest.TestCase):
     """Runs the real CLI in a subprocess against the fake model server."""
 
@@ -551,6 +581,23 @@ class EndToEndCliTests(unittest.TestCase):
                 env=dict(os.environ, XONCODE_CONFIG=os.path.join(self.confdir, "config.json"), XONCODE_STATE=self.statedir))
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertEqual(server.requests[0]["body"]["model"], "memorise/ce-modele")
+
+    def test_model_markdown_is_printed_as_plain_text(self):
+        reply = "## Résumé\n\nTout est **prêt** : voir `run.sh`.\n\n| Étape | État |\n|---|---|\n| build | ok |"
+        with FakeModelServer([{"role": "assistant", "content": reply, "tool_calls": []}]) as server:
+            proc = self._run(["--root", self.workdir], stdin_text="etat ?\n/exit\n", base_url=server.url)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        answer = proc.stdout
+        self.assertIn("RÉSUMÉ", answer)
+        self.assertIn("Tout est prêt", answer)
+        self.assertNotIn("**", answer)
+        self.assertNotIn("`", answer)
+        self.assertNotIn("|---", answer)
+
+    def test_system_prompt_asks_for_plain_text(self):
+        from xoncode.agent import SYSTEM_PROMPT
+        self.assertIn("plain text", SYSTEM_PROMPT)
+        self.assertIn("no markdown", SYSTEM_PROMPT)
 
     def test_missing_key_fails_cleanly(self):
         path = os.path.join(self.confdir, "config.json")
